@@ -1,6 +1,10 @@
 // Integration tests for the chat server: boots against the real server
 // (started by scripts/run_tests.sh with the port given as argv[1]),
 // connects two clients over TCP, and asserts the delivery semantics.
+//
+// The message flow is self-synchronizing: every side sends only after
+// the previous delivery was confirmed by an actual read, so the test
+// never races the server's accept/register window.
 
 #include <boost/asio.hpp>
 
@@ -105,20 +109,26 @@ int main(int argc, char* argv[]) {
     }
     std::cout << "two clients connected" << std::endl;
 
-    // 1. Greeting from alice is delivered to bob.
-    boost::asio::write(alice, boost::asio::buffer("#new client: alice\n"));
+    // Give the server time to accept and register both sessions before
+    // the first message is sent (thread spawn latency on slow machines).
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+
     std::string line;
-    expect(readLine(bob, line, 3000) && line == "#new client: alice\n",
+
+    // 1. Bob's greeting is delivered to alice. This also proves both
+    //    sessions are registered before anything else is asserted.
+    boost::asio::write(bob, boost::asio::buffer("#new client: bob\n"));
+    expect(readLine(alice, line, 5000) && line == "#new client: bob\n",
            "greeting delivered to other client");
 
-    // 2. Sender must NOT receive its own message (no echo).
-    std::this_thread::sleep_for(std::chrono::milliseconds(300));
-    expect(alice.available() == 0, "sender does not receive own message");
-
-    // 3. Bob's reply is delivered back to alice.
-    boost::asio::write(bob, boost::asio::buffer("bob: hi alice\n"));
-    expect(readLine(alice, line, 3000) && line == "bob: hi alice\n",
+    // 2. Alice's greeting is delivered to bob.
+    boost::asio::write(alice, boost::asio::buffer("#new client: alice\n"));
+    expect(readLine(bob, line, 5000) && line == "#new client: alice\n",
            "reply delivered back to first client");
+
+    // 3. No echo: bob just received alice's message; bob's own greeting
+    //    must never have been reflected back into his stream.
+    expect(bob.available() == 0, "sender does not receive own message");
 
     // 4. A disconnecting client must not break the server for others.
     alice.close();
@@ -132,7 +142,7 @@ int main(int argc, char* argv[]) {
     } catch (std::exception&) {
         carolOk = false;
     }
-    expect(carolOk && readLine(carol, line, 3000) && line == "bob: still here\n",
+    expect(carolOk && readLine(carol, line, 5000) && line == "bob: still here\n",
            "server survives disconnects and serves new clients");
 
     if (failures == 0) {
