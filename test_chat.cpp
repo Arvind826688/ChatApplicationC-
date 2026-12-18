@@ -51,11 +51,13 @@ bool readLine(tcp::socket& socket, std::string& out, int timeoutMs) {
         try {
             boost::asio::streambuf buf;
             boost::asio::read_until(*socketPtr, buf, "\n");
-            std::string line{buffers_begin(buf.data()), buffers_end(buf.data())};
+            std::istream is(&buf);
+            std::string line;
+            std::getline(is, line);
             {
                 std::lock_guard<std::mutex> lock(state->m);
                 state->out = line;
-                state->ok = true;
+                state->ok = static_cast<bool>(is);
                 state->done = true;
             }
         } catch (std::exception&) {
@@ -118,12 +120,12 @@ int main(int argc, char* argv[]) {
     // 1. Bob's greeting is delivered to alice. This also proves both
     //    sessions are registered before anything else is asserted.
     boost::asio::write(bob, boost::asio::buffer("#new client: bob\n"));
-    expect(readLine(alice, line, 5000) && line == "#new client: bob\n",
+    expect(readLine(alice, line, 5000) && line == "#new client: bob",
            "greeting delivered to other client");
 
     // 2. Alice's greeting is delivered to bob.
     boost::asio::write(alice, boost::asio::buffer("#new client: alice\n"));
-    expect(readLine(bob, line, 5000) && line == "#new client: alice\n",
+    expect(readLine(bob, line, 5000) && line == "#new client: alice",
            "reply delivered back to first client");
 
     // 3. No echo: bob just received alice's message; bob's own greeting
@@ -142,7 +144,7 @@ int main(int argc, char* argv[]) {
     } catch (std::exception&) {
         carolOk = false;
     }
-    expect(carolOk && readLine(carol, line, 5000) && line == "bob: still here\n",
+    expect(carolOk && readLine(carol, line, 5000) && line == "bob: still here",
            "server survives disconnects and serves new clients");
 
     if (failures == 0) {
