@@ -61,7 +61,7 @@ int main(int argc, char* argv[]) {
 
         // Create a socket to connect to the server
         tcp::socket socket(io_context);
-        tcp::endpoint endpoint(boost::asio::ip::address::from_string(IP_ADDRESS),
+        tcp::endpoint endpoint(boost::asio::ip::make_address(IP_ADDRESS),
                                SERVER_PORT);
 
         // Connect to the server
