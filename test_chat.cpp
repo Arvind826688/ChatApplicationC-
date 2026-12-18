@@ -89,7 +89,7 @@ int main(int argc, char* argv[]) {
         return 2;
     }
 
-    boost::asio::io_service io;
+    boost::asio::io_context io;
     const auto endpoint = tcp::endpoint(
         boost::asio::ip::address::from_string("127.0.0.1"),
         static_cast<unsigned short>(port));
