@@ -1,0 +1,144 @@
+// Integration tests for the chat server: boots against the real server
+// (started by scripts/run_tests.sh with the port given as argv[1]),
+// connects two clients over TCP, and asserts the delivery semantics.
+
+#include <boost/asio.hpp>
+
+#include <chrono>
+#include <condition_variable>
+#include <cstdlib>
+#include <iostream>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+
+using boost::asio::ip::tcp;
+
+namespace {
+
+int failures = 0;
+
+// Shared state for the timeout-guarded read helper.
+struct State {
+    std::mutex m;
+    std::condition_variable cv;
+    bool done = false;
+    bool ok = false;
+    std::string out;
+};
+
+void expect(bool condition, const std::string& what) {
+    if (condition) {
+        std::cout << "  PASS: " << what << std::endl;
+    } else {
+        ++failures;
+        std::cout << "  FAIL: " << what << std::endl;
+    }
+}
+
+// Read one line with a wall-clock timeout using a helper thread. State
+// is shared via shared_ptr so a detached reader on timeout can never
+// dereference dead locals.
+bool readLine(tcp::socket& socket, std::string& out, int timeoutMs) {
+    auto state = std::make_shared<State>();
+    tcp::socket* socketPtr = &socket;  // plain capture (C++11-safe)
+    std::thread reader([socketPtr, state]() {
+        try {
+            boost::asio::streambuf buf;
+            boost::asio::read_until(*socketPtr, buf, "\n");
+            std::string line{buffers_begin(buf.data()), buffers_end(buf.data())};
+            {
+                std::lock_guard<std::mutex> lock(state->m);
+                state->out = line;
+                state->ok = true;
+                state->done = true;
+            }
+        } catch (std::exception&) {
+            std::lock_guard<std::mutex> lock(state->m);
+            state->done = true;
+        }
+        state->cv.notify_one();
+    });
+
+    bool timedOut = false;
+    {
+        std::unique_lock<std::mutex> lock(state->m);
+        if (!state->cv.wait_for(lock, std::chrono::milliseconds(timeoutMs),
+                                [&]() { return state->done; })) {
+            timedOut = true;
+        }
+    }
+    if (timedOut) {
+        reader.detach();
+        return false;
+    }
+    reader.join();
+    if (state->ok) {
+        out = state->out;
+    }
+    return state->ok;
+}
+
+}  // namespace
+
+int main(int argc, char* argv[]) {
+    const int port = (argc > 1) ? std::atoi(argv[1]) : 52080;
+    if (port <= 0 || port > 65535) {
+        std::cerr << "invalid port" << std::endl;
+        return 2;
+    }
+
+    boost::asio::io_service io;
+    const auto endpoint = tcp::endpoint(
+        boost::asio::ip::address::from_string("127.0.0.1"),
+        static_cast<unsigned short>(port));
+
+    tcp::socket alice(io), bob(io);
+    try {
+        alice.connect(endpoint);
+        bob.connect(endpoint);
+    } catch (std::exception& e) {
+        std::cout << "  FAIL: cannot connect to server on port " << port
+                  << " (" << e.what() << ")" << std::endl;
+        return 1;
+    }
+    std::cout << "two clients connected" << std::endl;
+
+    // 1. Greeting from alice is delivered to bob.
+    boost::asio::write(alice, boost::asio::buffer("#new client: alice\n"));
+    std::string line;
+    expect(readLine(bob, line, 3000) && line == "#new client: alice\n",
+           "greeting delivered to other client");
+
+    // 2. Sender must NOT receive its own message (no echo).
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    expect(alice.available() == 0, "sender does not receive own message");
+
+    // 3. Bob's reply is delivered back to alice.
+    boost::asio::write(bob, boost::asio::buffer("bob: hi alice\n"));
+    expect(readLine(alice, line, 3000) && line == "bob: hi alice\n",
+           "reply delivered back to first client");
+
+    // 4. A disconnecting client must not break the server for others.
+    alice.close();
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    boost::asio::write(bob, boost::asio::buffer("bob: still here\n"));
+
+    tcp::socket carol(io);
+    bool carolOk = true;
+    try {
+        carol.connect(endpoint);
+    } catch (std::exception&) {
+        carolOk = false;
+    }
+    expect(carolOk && readLine(carol, line, 3000) && line == "bob: still here\n",
+           "server survives disconnects and serves new clients");
+
+    if (failures == 0) {
+        std::cout << "all chat integration tests passed" << std::endl;
+        return 0;
+    }
+    std::cout << failures << " test(s) failed" << std::endl;
+    return 1;
+}
