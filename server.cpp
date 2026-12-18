@@ -52,14 +52,18 @@ void session(tcp::socket sock) {
     std::cout << "client connected (" << online << " online)" << std::endl;
 
     try {
+        boost::asio::streambuf buf;  // persists across reads (leftover bytes)
         while (true) {
-            boost::asio::streambuf buf;
             boost::asio::read_until(sock, buf, "\n");
-            std::string message{buffers_begin(buf.data()),
-                                buffers_end(buf.data())};
+            std::istream is(&buf);
+            std::string line;
+            std::getline(is, line);
+            if (!is) {
+                break;  // stream exhausted
+            }
 
-            std::cout << message;
-            broadcast(message, sockPtr);
+            std::cout << line << std::endl;
+            broadcast(line + "\n", sockPtr);
         }
     } catch (std::exception& e) {
         std::cerr << "Exception in session: " << e.what() << std::endl;
