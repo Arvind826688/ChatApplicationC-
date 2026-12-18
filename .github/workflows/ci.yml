@@ -32,4 +32,4 @@ jobs:
           cmake --build build
 
       - name: Run integration tests
-        run: bash scripts/run_tests.sh
+        run: bash scripts/run_tests.sh; status=$?; echo "--- server.log ---"; cat server.log || true; exit $status
