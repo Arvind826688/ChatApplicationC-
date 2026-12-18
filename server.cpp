@@ -1,4 +1,5 @@
 #include <boost/asio.hpp>
+#include <algorithm>
 #include <cstdlib>
 #include <iostream>
 #include <mutex>
@@ -60,6 +61,14 @@ void session(tcp::socket sock) {
             std::getline(is, line);
             if (!is) {
                 break;  // stream exhausted
+            }
+
+            // Line-oriented text protocol: strip embedded NUL bytes and
+            // skip lines that become empty.
+            line.erase(std::remove(line.begin(), line.end(), '\0'),
+                       line.end());
+            if (line.empty()) {
+                continue;
             }
 
             std::cout << line << std::endl;
