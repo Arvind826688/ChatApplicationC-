@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds and runs the chat integration test suite against the real server.
 set -euo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."  # repo root (script lives in scripts/)
 
 SERVER=./build/chat_server
 TEST=./build/chat_test
