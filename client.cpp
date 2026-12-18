@@ -56,11 +56,11 @@ int main(int argc, char* argv[]) {
     name = argv[1];
 
     try {
-        // Create an I/O service
-        boost::asio::io_service io_service;
+        // Create an I/O context
+        boost::asio::io_context io_context;
 
         // Create a socket to connect to the server
-        tcp::socket socket(io_service);
+        tcp::socket socket(io_context);
         tcp::endpoint endpoint(boost::asio::ip::address::from_string(IP_ADDRESS),
                                SERVER_PORT);
 
