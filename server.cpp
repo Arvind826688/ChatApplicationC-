@@ -85,17 +85,17 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    boost::asio::io_service io_service;
+    boost::asio::io_context io_context;
 
     // The acceptor constructor sets SO_REUSEADDR by default (reuse_addr
     // parameter defaults to true) and binds to the given endpoint.
     tcp::acceptor acceptor(
-        io_service, tcp::endpoint(tcp::v4(), static_cast<unsigned short>(port)));
+        io_context, tcp::endpoint(tcp::v4(), static_cast<unsigned short>(port)));
 
     std::cout << "chat server listening on port " << port << std::endl;
 
     while (true) {
-        tcp::socket socket(io_service);
+        tcp::socket socket(io_context);
         acceptor.accept(socket);
 
         std::thread(session, std::move(socket)).detach();
