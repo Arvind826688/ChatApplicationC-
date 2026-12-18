@@ -135,8 +135,9 @@ int main(int argc, char* argv[]) {
     // 4. A disconnecting client must not break the server for others.
     alice.close();
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
-    boost::asio::write(bob, boost::asio::buffer("bob: still here\n"));
 
+    // Carol connects AFTER the disconnect: the server must accept new
+    // clients and broadcast to them (bob's next message reaches carol).
     tcp::socket carol(io);
     bool carolOk = true;
     try {
@@ -144,6 +145,8 @@ int main(int argc, char* argv[]) {
     } catch (std::exception&) {
         carolOk = false;
     }
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    boost::asio::write(bob, boost::asio::buffer("bob: still here\n"));
     expect(carolOk && readLine(carol, line, 5000) && line == "bob: still here",
            "server survives disconnects and serves new clients");
 
